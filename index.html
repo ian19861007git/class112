@@ -21,7 +21,8 @@ html,body{margin:0;height:100%;background:#22211D}
 <script>
 /* 市大同112班的網頁。這頁只負責「載入」：畫面與資料由班級官方帳號的 Google Apps Script 提供（回傳 JSON），
    瀏覽器不會打開 script.google.com，所以不會出現 Google 的提示列，也少了一層外框、開得比較快。
-   這裡沒有任何金鑰或個人資料；網址後面的參數（頁面、權杖、金鑰）原樣交給 Apps Script，由它驗證。 */
+   這裡沒有任何金鑰或個人資料；網址後面的參數（頁面、權杖、金鑰）原樣交給 Apps Script，由它驗證。
+   佈告欄、課表、作業考試會記在這支手機上，第二次起秒開（見下方「秒開」）。 */
 (function () {
   'use strict';
   var API = 'https://script.google.com/macros/s/AKfycbyHl05mET1Rf0HJ0uUslUewgYvI6guJSIAjq-TkQpUhvmZmBr2M_q8QhVKEV9kODd9z/exec';
@@ -53,7 +54,39 @@ html,body{margin:0;height:100%;background:#22211D}
       });
   }
 
-  fetchPage(0).then(show, fail);
+  // ★ 秒開：佈告欄、課表、作業考試（網址只有 page=）每個人看到的都一樣，手機記住上一次的畫面，
+  //   再開時先直接顯示，背景同時抓最新的；內容有變才自動重新整理一次。只記當天的，不記任何帶權杖、金鑰的頁面。
+  var page = '', keys = [];
+  try { var q0 = new URLSearchParams(location.search); q0.forEach(function (v, k) { keys.push(k); }); page = q0.get('page') || ''; } catch (e) {}
+  var CK = (keys.length === 1 && /^(board|tt|hw)$/.test(page)) ? 'c112_pg_' + page : '';
+  var today = (function () { var d = new Date(); return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate(); })();
+  function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+  function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+  function save(j) {
+    if (!CK || !j || !j.html || j.html.length > 900000) return;
+    lsSet(CK, JSON.stringify({ d: today, j: { html: j.html, title: j.title || '' } }));
+  }
+  var cached = null;
+  if (CK) {
+    try { var c = JSON.parse(lsGet(CK) || 'null'); if (c && c.d === today && c.j && c.j.html) cached = c.j; } catch (e) {}
+  }
+
+  if (cached) {
+    show(cached);
+    var justFresh = false;
+    try { justFresh = Date.now() - Number(sessionStorage.getItem(CK + '_r') || 0) < 15000; sessionStorage.removeItem(CK + '_r'); } catch (e) {}
+    if (!justFresh) {
+      fetchPage(0).then(function (j) {
+        save(j);
+        if (j.html !== cached.html) {
+          try { sessionStorage.setItem(CK + '_r', String(Date.now())); } catch (e) {}
+          location.reload();   // 換上最新內容（重新整理後直接用剛存的最新版，不會再抓一次）
+        }
+      }, function () {});
+    }
+  } else {
+    fetchPage(0).then(function (j) { save(j); show(j); }, fail);
+  }
 
   // ★ 一定要等這頁本身解析完才換成網頁：解析中呼叫 document.open() 會被瀏覽器忽略
   function show(j) {
