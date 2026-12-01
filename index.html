@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#22211D">
+<title>市大同112班</title>
+<style>
+html,body{margin:0;height:100%;background:#22211D}
+#sp{min-height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;box-sizing:border-box;
+ text-align:center;color:#ABA396;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Noto Sans TC",sans-serif;-webkit-font-smoothing:antialiased}
+.spin{width:20px;height:20px;border:1.5px solid currentColor;border-right-color:transparent;border-radius:50%;animation:sp .8s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+#msg{font-size:14px;letter-spacing:.1em;line-height:1.8}
+#retry{display:none;border:1px solid #423F36;background:#2E2D27;color:#F2EEE4;border-radius:4px;padding:10px 26px;font:inherit;font-size:14px;letter-spacing:.2em;cursor:pointer}
+</style>
+</head>
+<body>
+<div id="sp"><div class="spin" id="spin"></div><div id="msg">載入中</div><button id="retry" type="button">重新整理</button></div>
+<script>
+/* 市大同112班的網頁。這頁只負責「載入」：畫面與資料由班級官方帳號的 Google Apps Script 提供（回傳 JSON），
+   瀏覽器不會打開 script.google.com，所以不會出現 Google 的提示列，也少了一層外框、開得比較快。
+   這裡沒有任何金鑰或個人資料；網址後面的參數（頁面、權杖、金鑰）原樣交給 Apps Script，由它驗證。 */
+(function () {
+  'use strict';
+  var API = 'https://script.google.com/macros/s/AKfycbyHl05mET1Rf0HJ0uUslUewgYvI6guJSIAjq-TkQpUhvmZmBr2M_q8QhVKEV9kODd9z/exec';
+  var msg = document.getElementById('msg'), retry = document.getElementById('retry');
+  retry.onclick = function () { location.reload(); };
+  var done = false;
+
+  var qs = 'web=page';
+  try {
+    new URLSearchParams(location.search).forEach(function (v, k) {
+      if (k !== 'web') qs += '&' + encodeURIComponent(k) + '=' + encodeURIComponent(v);
+    });
+  } catch (e) {}
+
+  function wait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+  function fetchPage(n) {
+    return fetch(API + '?' + qs, { credentials: 'omit', cache: 'no-store' })
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        if (!j || !j.ok || !j.html) { var er = new Error((j && j.e) || ''); er.c = 1; throw er; }
+        return j;
+      })
+      .catch(function (e) {
+        if (n < 2 && !(e && e.c)) {
+          msg.textContent = '連線中，請稍候';
+          return wait(1500).then(function () { return fetchPage(n + 1); });
+        }
+        throw e;
+      });
+  }
+
+  fetchPage(0).then(show, fail);
+
+  // ★ 一定要等這頁本身解析完才換成網頁：解析中呼叫 document.open() 會被瀏覽器忽略
+  function show(j) {
+    if (done) return;
+    done = true;
+    var go = function () {
+      setTimeout(function () {
+        document.open();
+        document.write(j.html);
+        document.close();
+        try { if (j.title) document.title = j.title; } catch (e) {}
+      }, 0);
+    };
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', go); else go();
+  }
+  function fail(e) {
+    if (done) return;
+    document.getElementById('spin').style.display = 'none';
+    msg.textContent = (e && e.c && e.message) ? e.message : '連線失敗，請確認網路後再試一次';
+    retry.style.display = 'inline-block';
+  }
+})();
+</script>
+</body>
+</html>
