@@ -1,6 +1,8 @@
 # 市大同112班｜班級網頁
 
-網址：https://ian19861007git.github.io/class112/
+網址：https://class112.pages.dev/
+
+網站放在 Cloudflare Pages（免費），推上 main 就自動更新。舊網址（GitHub Pages）開啟時會自動轉到新網址。
 
 班級官方帳號的網頁（佈告欄、課表、作業考試、有話要說、班費、相簿、選位、小天使…）都從這裡打開。
 
@@ -16,4 +18,4 @@
 
 ## 費用
 
-0 元：GitHub Pages（公開專案免費）、Google Apps Script（免費額度內）。
+0 元：Cloudflare Pages（免費方案）、Google Apps Script（免費額度內）。
