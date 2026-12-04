@@ -16,6 +16,13 @@
 
 例：`/?page=board`（佈告欄）、`/?page=tt`（課表）、`/?page=hw`（作業考試）
 
+## 為什麼開得快（2026-12-04）
+
+- 載入頁一打開就先跟 Google 的兩個網址（script.google.com、轉址後的 script.googleusercontent.com）建好連線。
+- 佈告欄、課表、作業考試「先顯示、背景更新」：手機記住當天上一次的畫面，沒記到的話 Apps Script 也會先給它存著的版本；
+  同時在背景要一份最新的，內容真的有變（不算「更新於」時間）才自動換上一次，並回到原本捲到的位置。
+- 帶權杖、金鑰的個人頁面不會存在手機上，每次都向 Apps Script 拿最新的。
+
 ## 費用
 
 0 元：Cloudflare Pages（免費方案）、Google Apps Script（免費額度內）。

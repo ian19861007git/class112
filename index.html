@@ -13,6 +13,9 @@
   document.write('<plaintext style="display:none">');  // 舊網址上不再執行這頁其餘的程式
 })();
 </script>
+<!-- ★ 2026/12/04 預先連線：Apps Script 會先回一個轉址到 googleusercontent，兩邊的連線先建好，省掉來回握手的時間 -->
+<link rel="preconnect" href="https://script.google.com" crossorigin>
+<link rel="preconnect" href="https://script.googleusercontent.com" crossorigin>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <meta name="theme-color" content="#22211D">
@@ -33,7 +36,7 @@ html,body{margin:0;height:100%;background:#22211D}
 /* 市大同112班的網頁。這頁只負責「載入」：畫面與資料由班級官方帳號的 Google Apps Script 提供（回傳 JSON），
    瀏覽器不會打開 script.google.com，所以不會出現 Google 的提示列，也少了一層外框、開得比較快。
    這裡沒有任何金鑰或個人資料；網址後面的參數（頁面、權杖、金鑰）原樣交給 Apps Script，由它驗證。
-   佈告欄、課表、作業考試會記在這支手機上，第二次起秒開（見下方「秒開」）。 */
+   佈告欄、課表、作業考試「先顯示、背景更新」（見下方「秒開」）。 */
 (function () {
   'use strict';
   var API = 'https://script.google.com/macros/s/AKfycbyHl05mET1Rf0HJ0uUslUewgYvI6guJSIAjq-TkQpUhvmZmBr2M_q8QhVKEV9kODd9z/exec';
@@ -41,74 +44,98 @@ html,body{margin:0;height:100%;background:#22211D}
   retry.onclick = function () { location.reload(); };
   var done = false;
 
-  var qs = 'web=page';
+  // sw=1：告訴 Apps Script 這是看得懂「先給舊版」的新載入頁（2026/12/04 起）
+  var qs = 'web=page&sw=1';
   try {
     new URLSearchParams(location.search).forEach(function (v, k) {
-      if (k !== 'web') qs += '&' + encodeURIComponent(k) + '=' + encodeURIComponent(v);
+      if (k !== 'web' && k !== 'sw' && k !== 'fresh') qs += '&' + encodeURIComponent(k) + '=' + encodeURIComponent(v);
     });
   } catch (e) {}
 
   function wait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
-  function fetchPage(n) {
-    return fetch(API + '?' + qs, { credentials: 'omit', cache: 'no-store' })
+  // fresh：背景要新版（Apps Script 一定給最新的）
+  function fetchPage(n, fresh) {
+    return fetch(API + '?' + qs + (fresh ? '&fresh=1' : ''), { credentials: 'omit', cache: 'no-store' })
       .then(function (r) { return r.json(); })
       .then(function (j) {
-        if (!j || !j.ok || !j.html) { var er = new Error((j && j.e) || ''); er.c = 1; throw er; }
+        if (!j || !j.ok || (!j.html && !j.retry)) { var er = new Error((j && j.e) || ''); er.c = 1; throw er; }
         return j;
       })
       .catch(function (e) {
         if (n < 2 && !(e && e.c)) {
-          msg.textContent = '連線中，請稍候';
-          return wait(1500).then(function () { return fetchPage(n + 1); });
+          if (!done) msg.textContent = '連線中，請稍候';
+          return wait(1500).then(function () { return fetchPage(n + 1, fresh); });
         }
         throw e;
       });
   }
 
-  // ★ 秒開：佈告欄、課表、作業考試（網址只有 page=）每個人看到的都一樣，手機記住上一次的畫面，
-  //   再開時先直接顯示，背景同時抓最新的；內容有變才自動重新整理一次。只記當天的，不記任何帶權杖、金鑰的頁面。
+  // ★ 秒開：佈告欄、課表、作業考試（網址只有 page=）每個人看到的都一樣。
+  //   手機記住當天上一次的畫面，再開時直接顯示；沒記到的話 Apps Script 也會先給它存著的版本。
+  //   兩種情況都在背景要一份最新的，內容真的有變（不算「更新於」時間）才自動換上一次。
+  //   只記當天的，不記任何帶權杖、金鑰的頁面。
   var page = '', keys = [];
   try { var q0 = new URLSearchParams(location.search); q0.forEach(function (v, k) { keys.push(k); }); page = q0.get('page') || ''; } catch (e) {}
   var CK = (keys.length === 1 && /^(board|tt|hw)$/.test(page)) ? 'c112_pg_' + page : '';
   var today = (function () { var d = new Date(); return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate(); })();
   function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
   function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+  function ssGet(k) { try { return sessionStorage.getItem(k); } catch (e) { return null; } }
+  function ssSet(k, v) { try { sessionStorage.setItem(k, v); } catch (e) {} }
+  function ssDel(k) { try { sessionStorage.removeItem(k); } catch (e) {} }
   function save(j) {
     if (!CK || !j || !j.html || j.html.length > 900000) return;
-    lsSet(CK, JSON.stringify({ d: today, j: { html: j.html, title: j.title || '' } }));
+    lsSet(CK, JSON.stringify({ d: today, j: { html: j.html, title: j.title || '', v: j.v || '' } }));
   }
+  function same(a, b) { return (a.v && b.v) ? a.v === b.v : a.html === b.html; }
+
+  // 背景換新版：內容有變才重新整理一次（30 秒內不重複整理），整理後回到原本捲到的位置
+  function refresh(cur, tries) {
+    fetchPage(0, true).then(function (j) {
+      if (!j.html) {   // 別人正在重畫同一頁：等一下再問
+        if (j.retry && tries < 4) setTimeout(function () { refresh(cur, tries + 1); }, Math.min(Number(j.retry) || 3000, 8000));
+        return;
+      }
+      save(j);
+      if (same(j, cur)) return;
+      if (Date.now() - Number(ssGet(CK + '_r') || 0) < 30000) return;
+      ssSet(CK + '_r', String(Date.now()));
+      ssSet(CK + '_y', String(window.pageYOffset || 0));
+      location.reload();   // 重新整理後直接用剛存的最新版，不會再抓一次
+    }, function () {});
+  }
+
   var cached = null;
   if (CK) {
     try { var c = JSON.parse(lsGet(CK) || 'null'); if (c && c.d === today && c.j && c.j.html) cached = c.j; } catch (e) {}
   }
 
   if (cached) {
+    var justFresh = Date.now() - Number(ssGet(CK + '_r') || 0) < 15000;
     show(cached);
-    var justFresh = false;
-    try { justFresh = Date.now() - Number(sessionStorage.getItem(CK + '_r') || 0) < 15000; sessionStorage.removeItem(CK + '_r'); } catch (e) {}
-    if (!justFresh) {
-      fetchPage(0).then(function (j) {
-        save(j);
-        if (j.html !== cached.html) {
-          try { sessionStorage.setItem(CK + '_r', String(Date.now())); } catch (e) {}
-          location.reload();   // 換上最新內容（重新整理後直接用剛存的最新版，不會再抓一次）
-        }
-      }, function () {});
-    }
+    if (!justFresh) refresh(cached, 0);
   } else {
-    fetchPage(0).then(function (j) { save(j); show(j); }, fail);
+    fetchPage(0, false).then(function (j) {
+      if (!j.html) { fail(); return; }
+      save(j);
+      show(j);
+      if (CK && j.stale) refresh(j, 0);
+    }, fail);
   }
 
   // ★ 一定要等這頁本身解析完才換成網頁：解析中呼叫 document.open() 會被瀏覽器忽略
   function show(j) {
     if (done) return;
     done = true;
+    var y = CK ? Number(ssGet(CK + '_y') || 0) : 0;
+    if (CK) ssDel(CK + '_y');
     var go = function () {
       setTimeout(function () {
         document.open();
         document.write(j.html);
         document.close();
         try { if (j.title) document.title = j.title; } catch (e) {}
+        if (y > 0) setTimeout(function () { try { window.scrollTo(0, y); } catch (e) {} }, 30);
       }, 0);
     };
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', go); else go();
